@@ -1,0 +1,97 @@
+diff --git a/dots/.config/quickshell/ii/services/ai/OpenAiApiStrategy.qml b/dots/.config/quickshell/ii/services/ai/OpenAiApiStrategy.qml
+index a049abf3..04102022 100644
+--- a/dots/.config/quickshell/ii/services/ai/OpenAiApiStrategy.qml
++++ b/dots/.config/quickshell/ii/services/ai/OpenAiApiStrategy.qml
+@@ -2,6 +2,7 @@ import QtQuick
+ 
+ ApiStrategy {
+     property bool isReasoning: false
++    property var pendingToolCalls: ({})
+     
+     function buildEndpoint(model: AiModel): string {
+         // console.log("[AI] Endpoint: " + model.endpoint);
+@@ -14,10 +15,32 @@ ApiStrategy {
+             "messages": [
+                 {role: "system", content: systemPrompt},
+                 ...messages.map(message => {
++                    if (message.role === "assistant" && message.functionCall?.id) {
++                        return {
++                            "role": "assistant",
++                            "content": message.rawContent,
++                            "tool_calls": [{
++                                "id": message.functionCall.id,
++                                "type": "function",
++                                "function": {
++                                    "name": message.functionCall.name,
++                                    "arguments": JSON.stringify(message.functionCall.args ?? {}),
++                                },
++                            }],
++                        };
++                    }
++                    if (message.functionName && message.functionCall?.id && message.functionResponse !== undefined) {
++                        return {
++                            "role": "tool",
++                            "tool_call_id": message.functionCall.id,
++                            "name": message.functionName,
++                            "content": message.functionResponse,
++                        };
++                    }
+                     return {
+                         "role": message.role,
+                         "content": message.rawContent,
+-                    }
++                    };
+                 }),
+             ],
+             "stream": true,
+@@ -62,6 +85,42 @@ ApiStrategy {
+ 
+             const responseContent = dataJson.choices[0]?.delta?.content || dataJson.message?.content;
+             const responseReasoning = dataJson.choices[0]?.delta?.reasoning || dataJson.choices[0]?.delta?.reasoning_content;
++            const choice = dataJson.choices[0];
++            const toolCallDeltas = choice?.delta?.tool_calls ?? [];
++            for (const toolDelta of toolCallDeltas) {
++                const index = toolDelta.index ?? 0;
++                if (!pendingToolCalls[index]) {
++                    pendingToolCalls[index] = {
++                        id: "",
++                        name: "",
++                        arguments: "",
++                    };
++                }
++                const pending = pendingToolCalls[index];
++                if (toolDelta.id) pending.id = toolDelta.id;
++                if (toolDelta.function?.name) pending.name += toolDelta.function.name;
++                if (toolDelta.function?.arguments) pending.arguments += toolDelta.function.arguments;
++            }
++
++            if (choice?.finish_reason === "tool_calls") {
++                const pending = Object.values(pendingToolCalls)[0];
++                pendingToolCalls = ({});
++                if (pending?.name) {
++                    let args = {};
++                    try {
++                        args = JSON.parse(pending.arguments || "{}");
++                    } catch (e) {
++                        return { finished: true };
++                    }
++                    return {
++                        functionCall: {
++                            id: pending.id || `ollama-${Date.now()}`,
++                            name: pending.name,
++                            args,
++                        },
++                    };
++                }
++            }
+ 
+             if (responseContent && responseContent.length > 0) {
+                 if (isReasoning) {
+@@ -115,6 +174,7 @@ ApiStrategy {
+     
+     function reset() {
+         isReasoning = false;
++        pendingToolCalls = ({});
+     }
+ 
+ }
