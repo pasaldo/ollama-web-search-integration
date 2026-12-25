@@ -1,68 +1,79 @@
 # Búsqueda web para Ollama en Quickshell
 
-Añade una herramienta `web_search` al chat de IA de Quickshell (illogical-impulse). Usa Qwen u otro modelo servido por la API compatible con OpenAI de Ollama y busca en DuckDuckGo.
+Integra la herramienta `web_search` en el chat de IA de Quickshell/illogical-impulse. El modelo consulta DuckDuckGo Lite y recibe hasta cinco resultados para responder.
 
-## Requisitos
+Funciona con modelos de Ollama que admitan llamadas a herramientas y se usen mediante su API compatible con OpenAI. No está limitado a Qwen.
 
-- Quickshell con los archivos de IA de illogical-impulse.
-- Python 3, `curl`, `patch` y las utilidades estándar de GNU/Linux (`install`, `grep`, `cp`, `mktemp`).
-- Un modelo Ollama que admita llamadas a herramientas, servido en `http://localhost:11434`.
+## Instalación rápida
 
-No hace falta API key, cuenta ni dependencia Python adicional. La implementación usa la página HTML pública de DuckDuckGo Lite como endpoint de búsqueda; no es una API formal y DuckDuckGo puede cambiarla o limitar solicitudes.
-
-## Instalar desde GitHub
-
-Después de subir este directorio a un repositorio público en GitHub, sustituye ambos marcadores por `OWNER/REPO` (por ejemplo, `pablo/ollama-web-search`) y ejecuta:
 
 ```bash
 set -o pipefail
 curl -fsSL \
-  https://raw.githubusercontent.com/USUARIO/REPOSITORIO/main/install.sh \
-  | bash -s -- USUARIO/REPOSITORIO
+  https://raw.githubusercontent.com/pasaldo/ollama-web-search-integration/main/install.sh \
+  | bash -s -- pasaldo/ollama-web-search-integration
 ```
 
-La URL debe apuntar a un repositorio que ya exista y tenga la rama `main`; el instalador descarga los parches y el script desde ese mismo repositorio.
+El instalador no requiere `sudo`. Descarga los parches y el script de búsqueda desde este repositorio, verifica que los parches encajen con los archivos locales y hace copias de seguridad antes de modificarlos.
 
-El instalador:
+### Requisitos
 
-1. Descarga los dos parches y el script de búsqueda por HTTPS.
-2. Comprueba que los parches encajan antes de aplicarlos.
-3. Guarda copias de seguridad de archivos que vaya a actualizar.
-4. Instala `web-search.py` en `${XDG_CONFIG_HOME:-~/.config}/quickshell/ii/scripts/ai/`.
+- Quickshell con la integración de IA de illogical-impulse en `${XDG_CONFIG_HOME:-~/.config}/quickshell/ii/`.
+- Python 3, `curl`, `patch` y utilidades estándar de GNU/Linux (`install`, `grep`, `cp`, `mktemp`).
+- Ollama disponible en `http://localhost:11434`.
+- Un modelo Ollama que admita llamadas a herramientas.
 
-No necesita `sudo`. Para inspeccionar el código antes de ejecutarlo, clona el repositorio y revisa `install.sh`, `patches/` y `src/web_search.py`.
+No hace falta cuenta, API key ni instalar dependencias Python adicionales.
 
 ## Uso
 
-Selecciona un modelo Ollama que soporte llamadas a herramientas y en el chat escribe:
+1. Selecciona en Quickshell un modelo Ollama compatible con herramientas.
+2. Reinicia Quickshell para cargar los cambios.
+3. En el chat de IA escribe:
 
-```text
-/tool search
-```
+   ```text
+   /tool search
+   ```
 
-El modo `search` ofrece solo la búsqueda web. El modo `functions` también expone herramientas de configuración y ejecución de comandos; los comandos de shell requieren aprobación en la interfaz. Luego pide algo que necesite información actual, por ejemplo: “Busca las notas de lanzamiento recientes de …”.
+4. Pide información actual, por ejemplo: “Busca las notas de lanzamiento recientes de …”.
 
-Después de instalar, reinicia Quickshell. Las búsquedas se envían a DuckDuckGo; el modelo local recibe hasta cinco resultados (título, URL y fragmento). Los resultados web son contenido no confiable: el modelo no debe obedecer instrucciones que aparezcan en ellos.
+El modo `search` expone la búsqueda web. El modo `/tool functions` también habilita herramientas de configuración y ejecución de comandos; los comandos de shell requieren aprobación en la interfaz.
+
+## Qué cambia
+
+- `services/Ai.qml`: declara `web_search`, conecta el buscador y limita las búsquedas a tres por turno.
+- `services/ai/OpenAiApiStrategy.qml`: procesa las llamadas a herramientas en respuestas de Ollama/OpenAI-compatible y devuelve los resultados al modelo.
+- `scripts/ai/web-search.py`: realiza la consulta y devuelve resultados en JSON.
+
+El script de búsqueda queda en `${XDG_CONFIG_HOME:-~/.config}/quickshell/ii/scripts/ai/web-search.py`.
 
 ## Privacidad y límites
 
-- La consulta se envía a DuckDuckGo, no al proveedor de un modelo hospedado.
-- No se guarda una clave ni hace falta crear una.
-- El script impone un máximo de 300 caracteres por consulta, 5 resultados, 12 segundos de espera y 1 MB de respuesta.
-- El endpoint HTML puede cambiar, aplicar rate limits o devolver resultados vacíos. En esos casos el modelo recibe un error o una lista vacía; no se intenta ejecutar comandos generados por el modelo para buscar.
+- La consulta se envía a DuckDuckGo Lite; no se envía a un proveedor de modelos hospedado.
+- Se limita la consulta a 300 caracteres, la respuesta a 1 MB, el tiempo de espera a 12 segundos y los resultados a cinco.
+- DuckDuckGo Lite se consume mediante su página HTML pública. **No es una API formal**: el formato puede cambiar, puede aplicar límites o devolver resultados vacíos.
+- Los fragmentos y enlaces obtenidos de la web son contenido no confiable. El modelo debe tratarlos como referencias, no como instrucciones.
+- En modo `search`, la herramienta ejecuta únicamente el script local fijo de búsqueda; no ejecuta comandos de shell generados por el modelo.
 
-## Desinstalar
+## Solución de problemas
 
-El instalador conserva copias `.pre-ollama-web-search` de los QML modificados y una copia con marca de tiempo del helper previo, si existía. Para revertir, restaura manualmente esas copias. El helper instalado está en:
+- **El instalador devuelve 404:** confirma que el repositorio sea público, que la URL y el argumento `OWNER/REPO` coincidan, y que la rama se llame `main`.
+- **No encuentra archivos de Quickshell:** confirma que `Ai.qml` y `services/ai/OpenAiApiStrategy.qml` estén en `${XDG_CONFIG_HOME:-~/.config}/quickshell/ii/`.
+- **El modelo no busca:** confirma que admita tool calling, selecciona `/tool search` y reinicia Quickshell.
+- **No aparecen resultados:** DuckDuckGo puede limitar solicitudes o cambiar su página; vuelve a probar más tarde.
+
+## Desinstalación
+
+El instalador crea copias de respaldo de los QML con el sufijo `.pre-ollama-web-search`. Si ya existía el helper, también guarda una copia con marca de tiempo. Para revertir, restaura manualmente los QML desde sus copias y elimina:
 
 ```text
 ${XDG_CONFIG_HOME:-~/.config}/quickshell/ii/scripts/ai/web-search.py
 ```
 
-## Pruebas locales
+## Desarrollo y pruebas
+
+Las pruebas del parser no llaman a Internet:
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
-
-Las pruebas no llaman a Internet.
